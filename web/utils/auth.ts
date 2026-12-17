@@ -24,6 +24,14 @@ export const auth = betterAuth({
   database: pool,
   emailAndPassword: {
     enabled: true,
+    autoSignIn: true,
+  },
+  socialProviders: {
+    github: {
+      clientId: process.env.GITHUB_CLIENT_ID as string,
+      clientSecret: process.env.GITHUB_CLIENT_SECRET as string
+
+    }
   },
   // Login is username + password. better-auth still requires an email column, so the
   // client stores a synthetic, never-used `<username>@users.pingis.invalid` address.
