@@ -14,6 +14,11 @@ export default defineNuxtRouteMiddleware(async to => {
   // For all routes except /login,
   // if no session exists, redirect to /login
   if (to.path !== '/login' && !session.value) {
-    return navigateTo('/login')
+    return navigateTo({
+      path: '/login',
+      query: {
+        redirect: to.fullPath
+      }
+    })
   }
 })

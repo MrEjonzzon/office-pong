@@ -4,7 +4,7 @@ import { toast } from '~/components/ui/toast/use-toast'
 
 const { data: session } = await useSession(useFetch)
 const router = useRouter()
-
+const route = useRoute()
 const username = ref('')
 const password = ref('')
 
@@ -14,7 +14,7 @@ async function handleSignIn() {
     toast({ title: 'Sign in failed', description: error.message, variant: 'destructive' })
     return
   }
-  router.push('/home')
+  await handleRedirects()
 }
 
 async function handleSignUp() {
@@ -29,7 +29,16 @@ async function handleSignUp() {
     toast({ title: 'Sign up failed', description: error.message, variant: 'destructive' })
     return
   }
-  router.push('/home')
+  await handleRedirects()
+}
+
+const destination = computed(() => {
+  const raw = route.query.redirect
+  return typeof raw === 'string' && raw.startsWith('/') && !raw.startsWith('//') ? raw : '/home'
+})
+
+const handleRedirects = async () => {
+  await navigateTo(destination.value, { replace: true })
 }
 </script>
 
@@ -68,7 +77,7 @@ async function handleSignUp() {
 
       <!-- SSO -->
       <div class="pt-6">
-        <Button @click="ghubSignIn" class="mx-auto h-10 w-14 p-3" variant="secondary">
+        <Button @click="ghubSignIn(destination)" class="mx-auto h-10 w-14 p-3" variant="secondary">
           <Icon name="mdi:github" class="size-full" />
         </Button>
       </div>

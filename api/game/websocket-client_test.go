@@ -27,7 +27,7 @@ func TestMatchWinCreatesProposal(t *testing.T) {
 	joinBoth(h)
 
 	for i := 0; i < 11; i++ {
-		h.applyScoreUpdate("luke", 1)
+		h.ApplyScoreUpdate("luke", 1)
 	}
 
 	g, err := mdb.GetGame(db, gameID)
@@ -59,7 +59,7 @@ func TestHubLoadsWaitingProposal(t *testing.T) {
 	if s.Status != "awaiting_confirmation" || s.ProposedBy != "vader" || s.Meta["winner"] != "vader" {
 		t.Fatalf("snapshot = status %q proposedBy %q winner %q", s.Status, s.ProposedBy, s.Meta["winner"])
 	}
-	h.applyScoreUpdate("luke", 1)
+	h.ApplyScoreUpdate("luke", 1)
 	if got := h.snapshot().Players["luke"].Score; got != 0 {
 		t.Fatalf("luke score = %d, want 0", got)
 	}
@@ -70,7 +70,7 @@ func TestRefreshAfterRejectRestartsScore(t *testing.T) {
 	h := CreateHub(gameID, db)
 	joinBoth(h)
 	for i := 0; i < 5; i++ {
-		h.applyScoreUpdate("luke", 1)
+		h.ApplyScoreUpdate("luke", 1)
 	}
 	if err := mdb.ProposeResult(db, gameID, "luke", "luke", ""); err != nil {
 		t.Fatalf("propose: %v", err)
@@ -101,8 +101,8 @@ func TestSnapshotDoesNotShareLivePlayers(t *testing.T) {
 	go func() {
 		defer close(done)
 		for i := 0; i < 100; i++ {
-			h.applyScoreUpdate("luke", 1)
-			h.applyScoreUpdate("luke", -1)
+			h.ApplyScoreUpdate("luke", 1)
+			h.ApplyScoreUpdate("luke", -1)
 		}
 	}()
 	for i := 0; i < 100; i++ {
