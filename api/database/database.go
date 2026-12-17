@@ -182,7 +182,6 @@ func createGame(db *sql.DB, challengeID string) (string, error) {
 }
 
 func DeclineChallenge(db *sql.DB, challengeID string) error {
-
 	// Check if the challenge exists and is in 'pending' state
 	var exists bool
 	err := db.QueryRow(`SELECT EXISTS(SELECT 1 FROM "challenges" WHERE "id" = $1)`, challengeID).Scan(&exists)
@@ -278,6 +277,25 @@ func GetUserMMR(db *sql.DB, userID string) (int, error) {
 		return 1500, nil
 	}
 	return mmr, err
+}
+
+/* Table */
+
+func StartTableGame(db *sql.DB, playerA, playerB string) (string, error) {
+	challengeID := uuid.New().String()
+	_, err := db.Exec(`
+		INSERT INTO "challenges" ("id", "state", "createdBy", "challenger", "challengee", "createdAt", "bestOf")
+		VALUES ($1, 'active', $2, $2, $3, NOW(), 1)
+	`, challengeID, playerA, playerB)
+	if err != nil {
+		return "", fmt.Errorf("error creatin challenge, %v", err)
+	}
+	gameID, err := createGame(db, challengeID)
+	if err != nil {
+		return "", err
+	}
+
+	return gameID, nil
 }
 
 /* AUTH */

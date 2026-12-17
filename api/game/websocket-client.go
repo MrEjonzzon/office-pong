@@ -163,7 +163,7 @@ func (h *Hub) ensurePlayer(player Player) {
 	h.state.UpdatedAt = time.Now()
 }
 
-func (h *Hub) applyScoreUpdate(uid string, delta int) {
+func (h *Hub) ApplyScoreUpdate(uid string, delta int) {
 	h.stateMu.Lock()
 	defer h.stateMu.Unlock()
 
@@ -279,6 +279,10 @@ func (h *Hub) run() {
 			}
 		}
 	}
+}
+
+func (h *Hub) BroadCast() {
+	h.broadcast <- pack("state", h.snapshot())
 }
 
 // Global hub registry
@@ -413,7 +417,7 @@ func WSHandler(db *sql.DB) http.HandlerFunc {
 				if err := json.Unmarshal(env.Payload, &upd); err != nil {
 					continue
 				}
-				h.applyScoreUpdate(uid, upd.Delta)
+				h.ApplyScoreUpdate(uid, upd.Delta)
 				h.broadcast <- pack("state", h.snapshot())
 			case "state:request":
 				// push a broadcast with current state

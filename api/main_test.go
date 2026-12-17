@@ -24,7 +24,7 @@ func TestConfirmHandlerUsesTokenUser(t *testing.T) {
 	r := mux.NewRouter()
 	protected := r.PathPrefix("/api").Subrouter()
 	protected.Use(mw.AuthMiddleware(db))
-	protected.HandleFunc("/v1/game/{id}/result/confirm", gameActionHandler(db, mdb.ConfirmResult)).Methods("POST")
+	protected.HandleFunc("/v1/game/{id}/result/confirm", gameActionHandler(db, false, mdb.ConfirmResult)).Methods("POST")
 
 	confirm := func(token string) int {
 		req := httptest.NewRequest(http.MethodPost, "/api/v1/game/"+gameID+"/result/confirm", nil)

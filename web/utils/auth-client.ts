@@ -2,9 +2,10 @@ import { createAuthClient } from 'better-auth/vue'
 
 export const authClient = createAuthClient()
 
-const ghubSignIn = async () => {
-  const data = await authClient.signIn.social({
-    provider: 'github'
+const ghubSignIn = async (callbackURL = '/home') => {
+  await authClient.signIn.social({
+    provider: 'github',
+    callbackURL,
   })
 }
 

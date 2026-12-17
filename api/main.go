@@ -8,6 +8,7 @@ import (
 	"log"
 	"net/http"
 	"net/url"
+	"sync"
 
 	"github.com/namsral/flag"
 
@@ -68,28 +69,37 @@ func main() {
 	//TODO: look over this, might be fine if we're doing websocket auth via param instead of header
 	// only applies middleware to protected routes, and not the websocket who handles its own auth
 	r := mux.NewRouter()
-	protected := r.PathPrefix("/api").Subrouter()
-	protected.Use(mw.AuthMiddleware((db)))
+	userProtected := r.PathPrefix("/api").Subrouter()
+	userProtected.Use(mw.AuthMiddleware((db)))
+
+	tableProtected := r.PathPrefix("/api/table").Subrouter()
+	tableProtected.Use(mw.TableMiddleware())
 
 	if err := mdb.CreateSchema(db); err != nil {
 		log.Fatalf("error creating schema: %v", err)
 	}
 
-	protected.HandleFunc("/v1/users", getUsersHandler(db)).Methods("GET")
-	protected.HandleFunc("/v1/user/{id}/challenges", getChallengesHandler(db)).Methods("GET")
-	protected.HandleFunc("/v1/user/{id}/challenge/{id2}", sendChallengeHandler(db)).Methods("POST")
+	userProtected.HandleFunc("/v1/users", getUsersHandler(db)).Methods("GET")
+	userProtected.HandleFunc("/v1/user/{id}/challenges", getChallengesHandler(db)).Methods("GET")
+	userProtected.HandleFunc("/v1/user/{id}/challenge/{id2}", sendChallengeHandler(db)).Methods("POST")
 
-	protected.HandleFunc("/v1/challenge/{id}/accept", acceptChallengeHandler(db)).Methods("POST")
-	protected.HandleFunc("/v1/challenge/{id}/decline", declineChallengeHandler(db)).Methods("POST")
+	userProtected.HandleFunc("/v1/challenge/{id}/accept", acceptChallengeHandler(db)).Methods("POST")
+	userProtected.HandleFunc("/v1/challenge/{id}/decline", declineChallengeHandler(db)).Methods("POST")
 
-	protected.HandleFunc("/v1/game/{id}/result", proposeResultHandler(db)).Methods("POST")
-	protected.HandleFunc("/v1/game/{id}/result/confirm", gameActionHandler(db, mdb.ConfirmResult)).Methods("POST")
-	protected.HandleFunc("/v1/game/{id}/result/reject", gameActionHandler(db, mdb.RejectResult)).Methods("POST")
-	protected.HandleFunc("/v1/game/{id}/cancel", gameActionHandler(db, mdb.CancelGame)).Methods("POST")
+	userProtected.HandleFunc("/v1/game/{id}/result", proposeResultHandler(db)).Methods("POST")
+	userProtected.HandleFunc("/v1/game/{id}/result/confirm", gameActionHandler(db, true, mdb.ConfirmResult)).Methods("POST")
+	userProtected.HandleFunc("/v1/game/{id}/result/reject", gameActionHandler(db, false, mdb.RejectResult)).Methods("POST")
+	userProtected.HandleFunc("/v1/game/{id}/cancel", gameActionHandler(db, true, mdb.CancelGame)).Methods("POST")
 
-	protected.HandleFunc("/v1/user/{id}/stats", getUserStatsHandler(db)).Methods("GET")
-	protected.HandleFunc("/v1/leaderboard", getLeaderboardHandler(db)).Methods("GET")
+	userProtected.HandleFunc("/v1/user/{id}/stats", getUserStatsHandler(db)).Methods("GET")
+	userProtected.HandleFunc("/v1/leaderboard", getLeaderboardHandler(db)).Methods("GET")
 
+	// joined from the player's phone (QR code): user auth, and the user comes from the session, not the URL
+	userProtected.HandleFunc("/v1/join/{tableSide}", joinTable(db)).Methods("POST")
+
+	tableProtected.HandleFunc("/v1/delta/{tableSide}/up", upTableSideScore()).Methods("POST")
+	tableProtected.HandleFunc("/v1/delta/{tableSide}/down", downTableSideScore()).Methods("POST")
+	tableProtected.HandleFunc("/v1/hello", tableHello()).Methods("GET")
 	// Game-specific websocket endpoint, clients join by game id
 	r.HandleFunc("/api/v1/game/{id}/ws", gamews.WSHandler(db)).Methods("GET")
 
@@ -241,7 +251,7 @@ func declineChallengeHandler(db *sql.DB) http.HandlerFunc {
 }
 
 /* Game results */
-func gameActionHandler(db *sql.DB, action func(db *sql.DB, gameID, userID string) error) http.HandlerFunc {
+func gameActionHandler(db *sql.DB, endsGame bool, action func(db *sql.DB, gameID, userID string) error) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		uid, _ := mw.UserIDFromContext(r.Context())
 		gameID := mux.Vars(r)["id"]
@@ -250,6 +260,9 @@ func gameActionHandler(db *sql.DB, action func(db *sql.DB, gameID, userID string
 			return
 		}
 		gamews.RefreshHub(db, gameID)
+		if endsGame {
+			freeTable(gameID)
+		}
 		encodeResponse(w, SendChallengeResponse{Data: "ok"}, http.StatusOK)
 	}
 }
@@ -331,6 +344,147 @@ func getLeaderboardHandler(db *sql.DB) http.HandlerFunc {
 			return
 		}
 		encodeResponse(w, GetLeaderboardResponse{Data: entries}, http.StatusOK)
+	}
+}
+
+func tableHello() http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		log.Println("HELLOOOOOOOOOOOO")
+		encodeResponse(w, nil, http.StatusOK)
+	}
+}
+
+var (
+	errBadSide   = errors.New("tableSide must be A or B")
+	errSideTaken = errors.New("side already taken")
+)
+
+var table = struct {
+	sync.Mutex
+	sides  map[string]string
+	gameID string
+}{sides: map[string]string{"A": "", "B": ""}}
+
+func joinSide(side, userID string) error {
+	cur, ok := table.sides[side]
+	if !ok {
+		return errBadSide
+	}
+	if cur != "" && cur != userID {
+		return errSideTaken
+	}
+	// scan again to remove myself from that side maybe perhaps??
+	for s, u := range table.sides {
+		if u == userID {
+			table.sides[s] = ""
+		}
+	}
+	table.sides[side] = userID
+	return nil
+}
+
+func joinTable(db *sql.DB) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		uid, ok := mw.UserIDFromContext(r.Context())
+		if !ok || uid == "" {
+			encodeError(fmt.Errorf("unauthorized"), w, http.StatusUnauthorized)
+			return
+		}
+
+		table.Lock()
+		defer table.Unlock()
+
+		err := joinSide(mux.Vars(r)["tableSide"], uid)
+		if err == errBadSide {
+			encodeError(err, w, http.StatusBadRequest)
+			return
+		}
+		if err == errSideTaken {
+			encodeError(err, w, http.StatusConflict)
+			return
+		}
+
+		a, b := table.sides["A"], table.sides["B"]
+		if table.gameID == "" && a != "" && b != "" {
+			gameID, err := mdb.StartTableGame(db, a, b)
+			if err != nil {
+				encodeError(err, w, http.StatusInternalServerError)
+				return
+			}
+			_ = gamews.CreateHub(gameID, db)
+
+			table.gameID = gameID
+		}
+
+		encodeResponse(w, SendChallengeResponse{Data: table.gameID}, http.StatusOK)
+	}
+}
+
+func upTableSideScore() http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		params := mux.Vars(r)
+		tableSide := params["tableSide"]
+		if tableSide == "" {
+			encodeError(fmt.Errorf("invalid request"), w, http.StatusBadRequest)
+			return
+		}
+
+		table.Lock()
+		defer table.Unlock()
+
+		gameID := table.gameID
+		if gameID == "" {
+			encodeError(fmt.Errorf("could not find game"), w, http.StatusBadRequest)
+			return
+		}
+
+		me, ok := table.sides[tableSide]
+		if !ok || me == "" {
+			encodeError(fmt.Errorf("could not find player"), w, http.StatusBadRequest)
+			return
+		}
+
+		hub, _ := gamews.GetHub(gameID)
+		hub.ApplyScoreUpdate(me, 1)
+		hub.BroadCast()
+
+	}
+}
+func downTableSideScore() http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		params := mux.Vars(r)
+		tableSide := params["tableSide"]
+		if tableSide == "" {
+			encodeError(fmt.Errorf("invalid request"), w, http.StatusBadRequest)
+			return
+		}
+
+		table.Lock()
+		defer table.Unlock()
+
+		gameID := table.gameID
+		if gameID == "" {
+			encodeError(fmt.Errorf("could not find game"), w, http.StatusBadRequest)
+			return
+		}
+		me, ok := table.sides[tableSide]
+		if !ok || me == "" {
+			encodeError(fmt.Errorf("could not find player"), w, http.StatusBadRequest)
+			return
+		}
+
+		hub, _ := gamews.GetHub(gameID)
+		hub.ApplyScoreUpdate(me, -1)
+		hub.BroadCast()
+	}
+}
+
+func freeTable(gameID string) {
+	table.Lock()
+	defer table.Unlock()
+	if table.gameID == gameID {
+		table.gameID = ""
+		table.sides = map[string]string{"A": "", "B": ""}
 	}
 }
 
