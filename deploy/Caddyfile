@@ -1,4 +1,5 @@
 :80 {
 	reverse_proxy /api/v1/* api:8080
+	reverse_proxy /api/table/* api:8080
 	reverse_proxy web:3000
 }
