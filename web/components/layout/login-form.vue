@@ -51,13 +51,11 @@ async function handleSignUp() {
         <Input v-model="username" type="text" placeholder="username" autocomplete="username" />
         <Input v-model="password" type="password" placeholder="password" autocomplete="current-password" />
         <div class="flex gap-2">
-          <button
-            type="submit"
+          <button type="submit"
             class="h-12 flex-1 rounded-lg border border-indigo-400 bg-indigo-500 text-white transition hover:bg-indigo-600 active:border-indigo-900 active:bg-indigo-800 dark:border-indigo-600">
             Sign in
           </button>
-          <button
-            type="button"
+          <button type="button"
             class="h-12 flex-1 rounded-lg border border-indigo-400 text-indigo-500 transition hover:bg-indigo-50 active:bg-indigo-100 dark:text-indigo-400 dark:hover:bg-indigo-950"
             @click="handleSignUp">
             Sign up
@@ -68,11 +66,16 @@ async function handleSignUp() {
         </p>
       </form>
 
+      <!-- SSO -->
+      <div class="pt-6">
+        <Button @click="ghubSignIn" class="mx-auto h-10 w-14 p-3" variant="secondary">
+          <Icon name="mdi:github" class="size-full" />
+        </Button>
+      </div>
+
+
       <!-- Session action -->
-      <button
-        v-if="session"
-        class="text-sm text-muted-foreground hover:underline"
-        @click="authClient.signOut()">
+      <button v-if="session" class="text-sm text-muted-foreground hover:underline" @click="authClient.signOut()">
         Sign out
       </button>
     </div>
